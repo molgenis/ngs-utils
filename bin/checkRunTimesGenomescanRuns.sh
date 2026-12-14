@@ -29,7 +29,7 @@ echo -e "###\n##\n#\n"
 rm -f "${archive}/rsyncToPrmTiming/totalTimes.tsv"
 
 count=0
-for i in $(ls -d "${archive}/10"*)
+for i in $(ls -d "${archive}/107434"*)
 do
 	projectName=$(head -5 "${i}/rsync-from-195.log" | tail -1  | awk 'BEGIN {FS=" "}{print $5}' | awk 'BEGIN {FS="/"}{print $3}' | awk 'BEGIN {FS="-"}{print $4"-"$5}')
 	if [[ ! -f  "${archive}/rsyncToPrmTiming/${projectName}.rsyncProjectRun.finished" ]]
@@ -55,10 +55,10 @@ then
 	fi
 fi
 
-for i in $(ls -d "${archive}/10"*)
+for i in $(ls -d "${archive}/107434"*)
 do
 	gsBatch=$(basename $i)
-
+	echo "checkpoint 1"
 	numberOfSamples=$(grep 'hard-filtered.vcf.gz.tbi' "${i}/rsync-from-195.log" | wc -l)
 
 	#
@@ -66,6 +66,41 @@ do
 	startdate=$(head -1 "${i}/rsync-from-195.log" | awk 'BEGIN {FS=" "}{print $1}')
 	starttime=$(head -1 "${i}/rsync-from-195.log" | awk 'BEGIN {FS=" "}{print $2}')
 	startEpoch=$(date -d "${startdate} ${starttime}" +%s 2>/dev/null)
+
+	gsUploadFile="${i}/${gsBatch}.PullGsAnalysisData.uploadTiming"
+	if [[ -f "${gsUploadFile}" ]]
+	then
+
+		startdateGup=$(head -1 "${gsUploadFile}" | awk 'BEGIN {FS="\t"}{print $2}' | awk 'BEGIN {FS=" "}{print $1}')
+                starttimeGup=$(head -1 "${gsUploadFile}" | awk 'BEGIN {FS="\t"}{print $2}'| awk 'BEGIN {FS=" "}{print $2}')
+                enddateGup=$(head -2 "${gsUploadFile}" |tail -1 | awk 'BEGIN {FS="\t"}{print $2}'| awk 'BEGIN {FS=" "}{print $1}')
+       	        endtimeGup=$(head -2 "${gsUploadFile}"  | tail -1 | awk 'BEGIN {FS="\t"}{print $2}'| awk 'BEGIN {FS=" "}{print $2}')
+		echo "START: ${starttimeGup} + ${endtimeGup}"
+		if [[ "${starttimeGup}" != "${endtimeGup}" ]]
+		then
+			startEpochGup=$(date -d "${startdateGup} ${starttimeGup}" +%s 2>/dev/null)
+			endEpochGup=$(date -d "${enddateGup} ${endtimeGup}" +%s 2>/dev/null)
+			durationSecGup=$((endEpochGup - startEpochGup))
+			hoursGup=$((durationSecGup / 3600))
+			minutesGup=$(( (durationSecGup % 3600) / 60 ))
+			secondsGup=$((durationSecGup % 60))
+			durationSecPerSampleGup=$((durationSecGup / numberOfSamples))
+			durationGup="${hoursGup}h:${minutesGup}m:${secondsGup}s"
+			minutesPerSampleGup=$(( (durationSecPerSampleGup % 3600) / 60 ))
+			secondsPerSampleGup=$((durationSecPerSampleGup % 60))
+			durationPerSampleGup="${minutesPerSampleGup}m:${secondsPerSampleGup}s"
+	#		startdate="${startdateGup}"
+	#		starttime="${starttimeGup}"
+	#		startEpoch="${startEpochGup}"
+		else
+			durationGup='NA'
+                	durationPerSampleGup='NA'
+		fi
+
+	else
+		durationGup='NA'
+		durationPerSampleGup='NA'
+	fi
 
 	#
 	## transfer from transfer server to diagnostics cluster
@@ -135,14 +170,17 @@ do
 	secondsPerSample=$((durationSecPerSample % 60))
 	duration="${hours}h:${minutes}m:${seconds}s"
 	durationPerSample="${hoursPerSample}h:${minutesPerSample}m:${secondsPerSample}s"
-	echo -e "${gsBatch}\t${projectName}\t${numberOfSamples}\t${startdate} - ${starttime}\t${endDate} - ${endTime}\t${duration}\t${durationPerSample}\t${durationT}\t${durationPerSampleT}\t${durationC}\t${durationPerSampleC}" >> "${archive}/rsyncToPrmTiming/totalTimes.tsv"
+	echo -e "${gsBatch}\t${projectName}\t${numberOfSamples}\t${startdate} - ${starttime}\t${endDate} - ${endTime}\t${duration}\t${durationPerSample}\t${durationGup}\t${durationPerSampleGup}\t${durationT}\t${durationPerSampleT}\t${durationC}\t${durationPerSampleC}" >> "${archive}/rsyncToPrmTiming/totalTimes.tsv"
+echo "checkpoint 5"
+echo -e "${gsBatch}\t${projectName}\t${numberOfSamples}"
 	##
 	#
 done
-echo -e "gsBatch\tprojectName\tnumberofsamples\tstartdatetime\tenddatetime\tduration\tdurationpersample\tdurationTransfer\tdurationPerSampleTransfer\tdurationCopy\tdurationPerSampleCopy" > "${archive}/rsyncToPrmTiming/totalTimes.sorted.tsv"
+echo "checkpoint 6"
+echo -e "gsBatch\tprojectName\tnumberofsamples\tstartdatetime\tenddatetime\tduration\tdurationpersample\tdurationGsUpload\tdurationGsUploadPerSample\tdurationTransfer\tdurationPerSampleTransfer\tdurationCopy\tdurationPerSampleCopy" > "${archive}/rsyncToPrmTiming/totalTimes.sorted.tsv"
 sort -rV -k10 "${archive}/rsyncToPrmTiming/totalTimes.tsv" >> "${archive}/rsyncToPrmTiming/totalTimes.sorted.tsv"
 echo "total times file can be found here: ${archive}/rsyncToPrmTiming/totalTimes.sorted.tsv"
-echo -e "gsBatch\tprojectName\tnumberofsamples\tstartdatetime\tenddatetime\tduration\tdurationpersample\tdurationTransfer\tdurationPerSampleTransfer\tdurationCopy\tdurationPerSampleCopy" > "${archive}/rsyncToPrmTiming/totalTimes.tsv.tmp2"
+echo -e "gsBatch\tprojectName\tnumberofsamples\tstartdatetime\tenddatetime\tduration\tdurationpersample\tdurationGsUpload\tdurationGsUploadPerSample\tdurationTransfer\tdurationPerSampleTransfer\tdurationCopy\tdurationPerSampleCopy" > "${archive}/rsyncToPrmTiming/totalTimes.tsv.tmp2"
 cat "${archive}/rsyncToPrmTiming/totalTimes.tsv" >> "${archive}/rsyncToPrmTiming/totalTimes.tsv.tmp2"
 mv "${archive}/rsyncToPrmTiming/totalTimes.tsv.tmp2" "${archive}/rsyncToPrmTiming/totalTimes.tsv"
 echo "run: column -t -s $'\t' ${archive}/rsyncToPrmTiming/totalTimes.tsv to see runtimes"
