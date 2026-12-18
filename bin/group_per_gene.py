@@ -25,7 +25,6 @@ def parse_args():
 
 
 def aggregate_per_gene(input_file: str, output_file: str):
-    # Groepeer per (gene, chr)
     genes = defaultdict(
         lambda: {
             "gene_start": float("inf"),
@@ -56,13 +55,11 @@ def aggregate_per_gene(input_file: str, output_file: str):
             gq_med = float(row["GQ_medium"].rstrip("%"))
             gq_high = float(row["GQ_high"].rstrip("%"))
 
-            # Update min start en max stop per gen
             if start < g["gene_start"]:
                 g["gene_start"] = start
             if stop > g["gene_stop"]:
                 g["gene_stop"] = stop
 
-            # Tel basen gewogen op voor exacte percentages per gen
             g["weighted_gq_low"] += gq_low * target_size
             g["weighted_gq_med"] += gq_med * target_size
             g["weighted_gq_high"] += gq_high * target_size
@@ -72,7 +69,6 @@ def aggregate_per_gene(input_file: str, output_file: str):
             g["numberBasesDPInCategoryLow"] += int(row["numberBasesDPInCategoryLow"])
             g["numberBasesZeroCoverage"] += int(row["numberBasesZeroCoverage"])
 
-    # Let op: controleer of je inputbestand 'DP<10' of 'DP<20' gebruikt
     fieldnames = [
         "gene",
         "chr",
