@@ -1,75 +1,135 @@
-#!/usr/bin/env python
-import pandas as pd
-import numpy as np
+#!/usr/bin/env python3
+
 import argparse
+import csv
+from collections import defaultdict
 
-parser = argparse.ArgumentParser()
-parser.add_argument('--input', type=str, required=True, help='A per target coverage bedfile that is a outputfile from gvcf2bed2.py')
-parser.add_argument('--output', type=str, required=True, help='output filename with calculations per gene. (.bed)')
-args = parser.parse_args()
 
-import_file_per_target=args.input
-output_file_per_gene=args.output
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Aggregate per-target coverage BED file to per-gene statistics."
+    )
+    parser.add_argument(
+        "--input",
+        type=str,
+        required=True,
+        help="Per-target coverage bedfile (output from gvcf2bed2.py)",
+    )
+    parser.add_argument(
+        "--output",
+        type=str,
+        required=True,
+        help="Output filename with calculations per gene (.bed)",
+    )
+    return parser.parse_args()
 
-'''
-read in targetfile: *.merged.variant.calls.per_gene.bed
-'''
-df = pd.read_csv(import_file_per_target,sep='\t')
-print(df.head())
 
-'''
-remove '%' , and cast to float
-'''
-df['GQ_low']    = df['GQ_low'].replace({'%': ''}, regex=True)
-df['GQ_low']    = df['GQ_low'].astype(float)
-df['GQ_medium'] = df['GQ_medium'].replace({'%': ''}, regex=True)
-df['GQ_medium'] = df['GQ_medium'].astype(float)
-df['GQ_high']   = df['GQ_high'].replace({'%': ''}, regex=True)
-df['GQ_high']   = df['GQ_high'].astype(float)
-df.head()
+def aggregate_per_gene(input_file: str, output_file: str):
+    genes = defaultdict(
+        lambda: {
+            "gene_start": float("inf"),
+            "gene_stop": float("-inf"),
+            "weighted_gq_low": 0.0,
+            "weighted_gq_med": 0.0,
+            "weighted_gq_high": 0.0,
+            "summedDP": 0.0,
+            "targetSize": 0,
+            "numberBasesDPInCategoryLow": 0,
+            "numberBasesZeroCoverage": 0,
+        }
+    )
 
-'''
-get gene start en stop
-'''
-gene_start = df.groupby('gene')['start'].min()
-gene_stop = df.groupby('gene')['stop'].max()
-df['gene_start'] = df['gene'].map(gene_start)
-df['gene_stop'] = df['gene'].map(gene_stop)
-print(df.head())
+    with open(input_file, mode="r", newline="") as infile:
+        reader = csv.DictReader(infile, delimiter="\t")
 
-'''
-Group per gene, and ignore gene_start gene_stop
-'''
+        for row in reader:
+            key = (row["gene"], row["chr"])
+            g = genes[key]
 
-final_df=df.groupby(['gene','chr'],as_index=False).agg({
-'gene_start': np.min,
-'gene_stop': np.max,
-'GQ_low': np.mean,        # is this correct?
-'GQ_medium': np.mean,     # is this correct?
-'GQ_high': np.mean,       # is this correct?
-'avgDp': np.mean,
-'percentage DP<20': np.mean,
-'percentage DP>20': np.mean,
-'summedDP': np.sum,
-'targetSize': np.sum,
-'numberBasesDPInCategoryLow': np.sum,
-'numberBasesZeroCoverage': np.sum
-})
+            start = int(row["start"])
+            stop = int(row["stop"])
+            target_size = int(row["targetSize"])
 
-'''
-roundup floats
-'''
-final_df['GQ_low']=final_df['GQ_low'].round(2)
-final_df['GQ_medium']=final_df['GQ_medium'].round(2)
-final_df['GQ_high']=final_df['GQ_high'].round(2)
-final_df['avgDp']=final_df['summedDP']/final_df['targetSize'] #recalulate avgDp
-final_df['avgDp']=final_df['avgDp'].round(2)
-final_df['percentage DP<20']=final_df['percentage DP<20'].round(2)
-final_df['percentage DP>20']=final_df['percentage DP>20'].round(2)
-print(final_df.head())
+            # Strip '%' en zet om naar float
+            gq_low = float(row["GQ_low"].rstrip("%"))
+            gq_med = float(row["GQ_medium"].rstrip("%"))
+            gq_high = float(row["GQ_high"].rstrip("%"))
 
-'''
-output csv
-'''
-final_df.to_csv(output_file_per_gene,index=False,sep='\t')
-print('output file: ' + output_file_per_gene )
+            if start < g["gene_start"]:
+                g["gene_start"] = start
+            if stop > g["gene_stop"]:
+                g["gene_stop"] = stop
+
+            g["weighted_gq_low"] += gq_low * target_size
+            g["weighted_gq_med"] += gq_med * target_size
+            g["weighted_gq_high"] += gq_high * target_size
+
+            g["summedDP"] += float(row["summedDP"])
+            g["targetSize"] += target_size
+            g["numberBasesDPInCategoryLow"] += int(row["numberBasesDPInCategoryLow"])
+            g["numberBasesZeroCoverage"] += int(row["numberBasesZeroCoverage"])
+
+    fieldnames = [
+        "gene",
+        "chr",
+        "gene_start",
+        "gene_stop",
+        "GQ_low",
+        "GQ_medium",
+        "GQ_high",
+        "avgDp",
+        "percentage DP<20",
+        "percentage DP>20",
+        "summedDP",
+        "targetSize",
+        "numberBasesDPInCategoryLow",
+        "numberBasesZeroCoverage",
+    ]
+
+    with open(output_file, mode="w", newline="") as outfile:
+        writer = csv.DictWriter(outfile, fieldnames=fieldnames, delimiter="\t")
+        writer.writeheader()
+
+        for (gene, chrom), g in genes.items():
+            ts = g["targetSize"]
+
+            if ts > 0:
+                gq_low_pct = round(g["weighted_gq_low"] / ts, 2)
+                gq_med_pct = round(g["weighted_gq_med"] / ts, 2)
+                gq_high_pct = round(g["weighted_gq_high"] / ts, 2)
+                avg_dp = round(g["summedDP"] / ts, 2)
+                dp_low_pct = round((g["numberBasesDPInCategoryLow"] / ts) * 100, 2)
+                dp_high_pct = round(100.0 - dp_low_pct, 2)
+            else:
+                gq_low_pct = gq_med_pct = gq_high_pct = avg_dp = dp_low_pct = dp_high_pct = 0.0
+
+            writer.writerow(
+                {
+                    "gene": gene,
+                    "chr": chrom,
+                    "gene_start": g["gene_start"],
+                    "gene_stop": g["gene_stop"],
+                    "GQ_low": gq_low_pct,
+                    "GQ_medium": gq_med_pct,
+                    "GQ_high": gq_high_pct,
+                    "avgDp": avg_dp,
+                    "percentage DP<20": dp_low_pct,
+                    "percentage DP>20": dp_high_pct,
+                    "summedDP": int(g["summedDP"]) if g["summedDP"].is_integer() else round(g["summedDP"], 2),
+                    "targetSize": ts,
+                    "numberBasesDPInCategoryLow": g["numberBasesDPInCategoryLow"],
+                    "numberBasesZeroCoverage": g["numberBasesZeroCoverage"],
+                }
+            )
+
+    print(f"output file: {output_file}")
+
+
+def main():
+    args = parse_args()
+    aggregate_per_gene(args.input, args.output)
+
+
+if __name__ == "__main__":
+    main()
+

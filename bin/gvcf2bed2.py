@@ -1,268 +1,201 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 
 import argparse
-from collections import namedtuple
-import pandas as pd
-import vcf
-#import csv
-import cyvcf2
 from cyvcf2 import VCF
 
-# Get GQ value from a cyvcf2 record
-def get_format_value(record, format_field, sample_idx):
-    """
-    Get GQX value from a cyvcf2 record
-    :param record: the record
-    :param sample_idx: sample index
-    :return: float
-    """
+
+def get_format_value(record, format_field: str, sample_idx: int):
     try:
-        gq_arr = record.format(format_field)
+        arr = record.format(format_field)
     except KeyError:
-        if record.QUAL is not None:
-            return record.QUAL
-        return None
-    if record.QUAL is not None and gq_arr is not None:
-        return int(gq_arr[sample_idx][0])
-    elif gq_arr is not None:
-        return gq_arr[sample_idx][0]
-    elif record.QUAL is not None:
-        return record.QUAL
-    else:
-        return None
+        return record.QUAL if record.QUAL is not None else None
 
-# Converts a GQ into a colors(green, orange , red) bedfile row based on set threshold.
-def get_color_code(GQ):
-    dictColor = {'low': '255,0,0', 'medium': '255,255,0', 'high': '0,255,0'}
+    if arr is not None:
+        val = arr[sample_idx][0]
+        if val is not None and val >= 0:
+            return int(val) if record.QUAL is not None else val
 
-    if GQ < dictGQThresholds['low']:
-        return dictColor['low']
-    elif GQ > dictGQThresholds['medium']:
-        return dictColor['high']
-    else:
-        return dictColor['medium']
-
-def get_Thresholds_GQ_group(qualityScore):
-    #dictThresholds = {'low': 20, 'medium': 50, 'high': 50}
-
-    if qualityScore < dictGQThresholds['low']:
-        return str("low")
-    elif qualityScore > dictGQThresholds['medium']:
-        return str("high")
-    else:
-        return str('medium')
-
-def get_Thresholds_DP_group(depth):
-
-    if depth < dictDPThresholds['low']:
-        return str("low")
-    else:
-        return str('normal')
+    return record.QUAL if record.QUAL is not None else None
 
 
-# Calculate avarge GQ and DP for the tagert given bases on the given gVCF.
-def calculate_stats_per_target(chr,start,stop,geneName,gVCF):
-    summedDP=0
-    summedGQ=0
-    summedRegionSize=0
-    
-    region = chr + ':' + start + '-' + stop
-    targetSize=(int(stop)-int(start))
-    targetStart=int(start)
-    targetEnd=int(stop)
-    regionEnd=0
-    countZeros=0
-    v=None
-    dictGQThresholds = {'low': {
-                            'GQ':[],
-                            'DP':[],
-                            'bases':[]},
-                      'medium': {
-                            'GQ':[],
-                            'DP': [],
-                            'bases':[]},
-                      'high': {
-                            'GQ':[],
-                            'DP': [],
-                            'bases':[]}
-                      }
-    dictDPThresholds = {'low': {
-                            'DP':[],
-                            'bases':[]}, 
-                      'normal': {
-                            'DP': [],
-                            'bases':[]}
-                      }
+def get_gq_group(quality_score: float, gq_thresholds: dict) -> str:
+    if quality_score < gq_thresholds['low']:
+        return 'low'
+    elif quality_score > gq_thresholds['medium']:
+        return 'high'
+    return 'medium'
 
-    # find variant and for reference or variant rows.
-    for v in gVCF(region):
+
+def get_dp_group(depth: float, dp_thresholds: dict) -> str:
+    if depth < dp_thresholds['low']:
+        return 'low'
+    return 'normal'
+
+
+def calculate_stats_per_target(
+    chrom: str,
+    start: str,
+    stop: str,
+    gvcf: VCF,
+    sample_idx: int,
+    gq_thresholds: dict,
+    dp_thresholds: dict,
+):
+    summed_dp = 0
+    summed_gq = 0
+    summed_region_size = 0
+
+    region = f"{chrom}:{start}-{stop}"
+    target_start = int(start)
+    target_end = int(stop)
+    target_size = target_end - target_start
+    count_zeros = 0
+    has_variants = False
+
+    gq_bases = {'low': 0, 'medium': 0, 'high': 0}
+    dp_bases = {'low': 0, 'normal': 0}
+
+    for v in gvcf(region):
         if v is None:
             continue
+        has_variants = True
+
+        if "END" in v.INFO:
+            continue
+
+        region_start = int(v.start)
+        region_end = int(v.end)
+
+        overlap_start = max(region_start, target_start)
+        overlap_end = min(region_end, target_end)
+        number_bases = max(0, overlap_end - overlap_start)
+
+        raw_dp = get_format_value(v, 'DP', sample_idx)
+        dp_val = int(raw_dp) if raw_dp is not None else 0
+
+        if dp_val == 0:
+            count_zeros += number_bases
+
+        summed_dp += dp_val * number_bases
+
+        raw_gq = get_format_value(v, 'GQ', sample_idx)
+        if raw_gq is None:
+            gq_group = 'low'
+            dp_group = 'low'
         else:
-            if "END" in v.INFO:
-                regionEnd=v.INFO['END']
-                #print("regionEnd: ",regionEnd)
-            else:
-                regionStart=int(v.start)
-                regionEnd=int(v.end)
-                if regionStart < targetStart:
-                    if regionEnd > targetEnd:
-                    ### targetStart and targetEnd are within 1 region --> targetStart and targetEnd are the boundaries
-                        numberBases=(targetEnd-targetStart)
-                    else:
-                    ### targetStart is higher than regionStart --> targetStart is start, regionEnd is end
-                        numberBases=(regionEnd-targetStart)
-                elif regionEnd > targetEnd:
-                ### regionEnd is higher than targetEnd --> regionStart is start, targetEnd is end
-       	       	    numberBases=(targetEnd-regionStart)
-                else:
-                #### regionStart and region stop are within 1 target --> regionStart and regionEnd are the boundaries     
-                    numberBases=(regionEnd-regionStart)
-                fieldValue=int(get_format_value(v,'DP',0))
-                if fieldValue == 0:
-                    countZeros=countZeros+numberBases
-                summedDP = summedDP + (int(get_format_value(v,'DP',0))*numberBases)
-                if get_format_value(v, 'GQ', 0) is None:
-                    gq = '0'
-                    thresholdsGQGroup='low'
-                    thresholdsDPGroup='low'
-                else:
-                    summedGQ = summedGQ + (int(get_format_value(v, 'GQ', 0))*numberBases)
-                    summedRegionSize+=numberBases
-                    thresholdsGQGroup=get_Thresholds_GQ_group(get_format_value(v, 'GQ', 0))
-                    thresholdsDPGroup=get_Thresholds_DP_group(get_format_value(v, 'DP', 0))
-                    gq = get_format_value(v, 'GQ', 0)
-                dp = get_format_value(v, 'DP', 0)
-                dictGQThresholds[thresholdsGQGroup]['GQ'].append(gq)
-                dictGQThresholds[thresholdsGQGroup]['DP'].append(dp)
-                dictGQThresholds[thresholdsGQGroup]['bases'].append(numberBases)
-                dictDPThresholds[thresholdsDPGroup]['DP'].append(dp)
-                dictDPThresholds[thresholdsDPGroup]['bases'].append(numberBases)
-    if v is not None:
-        avgDP=str(summedDP/targetSize)
-        for key in dictGQThresholds.keys():
-            percentBasesGQInCategoryLow = ((sum(dictGQThresholds['low']['bases'])/targetSize)*100)
-            percentBasesGQInCategoryMedium = ((sum(dictGQThresholds['medium']['bases']) / targetSize) * 100)
-            percentBasesGQInCategoryHigh = ((sum(dictGQThresholds['high']['bases']) / targetSize) * 100)
+            gq_val = int(raw_gq)
+            summed_gq += gq_val * number_bases
+            summed_region_size += number_bases
+            gq_group = get_gq_group(gq_val, gq_thresholds)
+            dp_group = get_dp_group(dp_val, dp_thresholds)
 
-        for key in dictDPThresholds.keys():
-            percentBasesDPInCategoryLow = ((sum(dictDPThresholds['low']['bases'])/targetSize)*100)
-            percentBasesDPInCategoryNormal = ((sum(dictDPThresholds['normal']['bases']) / targetSize) * 100)
-            numberBasesDPInCategoryLow = (sum(dictDPThresholds['low']['bases']) )
-            return(percentBasesGQInCategoryLow,percentBasesGQInCategoryMedium,percentBasesGQInCategoryHigh,avgDP,percentBasesDPInCategoryLow,percentBasesDPInCategoryNormal,summedDP,summedRegionSize,numberBasesDPInCategoryLow,countZeros)
+        gq_bases[gq_group] += number_bases
+        dp_bases[dp_group] += number_bases
+
+    if has_variants and target_size > 0:
+        avg_dp = str(summed_dp / target_size)
+        pct_gq_low = (gq_bases['low'] / target_size) * 100
+        pct_gq_med = (gq_bases['medium'] / target_size) * 100
+        pct_gq_high = (gq_bases['high'] / target_size) * 100
+
+        pct_dp_low = (dp_bases['low'] / target_size) * 100
+        pct_dp_norm = (dp_bases['normal'] / target_size) * 100
+        num_bases_dp_low = dp_bases['low']
+
+        return (
+            pct_gq_low,
+            pct_gq_med,
+            pct_gq_high,
+            avg_dp,
+            pct_dp_low,
+            pct_dp_norm,
+            summed_dp,
+            summed_region_size,
+            num_bases_dp_low,
+            count_zeros,
+        )
     else:
-        return(0,0,0,0,0,0,0,targetSize,targetSize,targetSize)
+        return (0, 0, 0, 0, 0, 0, 0, target_size, target_size, target_size)
 
 
-#def vcf_record_to_bed(record, bedgraph=False, val=0):
-def vcf_record_to_bedgraph(variant):
-    if "END" in variant.INFO:
+def read_targets(
+    bed_path: str,
+    gvcf: VCF,
+    output_file: str,
+    sample_idx: int,
+    gq_thresholds: dict,
+    dp_thresholds: dict,
+):
+    header = (
+        "chr\tstart\tstop\tgene\tGQ_low\tGQ_medium\tGQ_high\tavgDp\t"
+        "percentage DP<10\tpercentage DP>10\tsummedDP\ttargetSize\t"
+        "numberBasesDPInCategoryLow\tnumberBasesZeroCoverage\n"
+    )
 
-        return "{0}\t{1}\t{2}\t{3}\t{4}\t{5}\t{6}\t{7}\t{8}".format("chr"+variant.CHROM, variant.start, variant.INFO['END'],get_format_value(variant,'DP',0),get_format_value(variant,'GQ',0))
+    with open(output_file, "w") as ohandle, open(bed_path, "r") as f:
+        ohandle.write(header)
+        for line in f:
+            if not line.strip():
+                continue
+            content = line.strip().split()
+            chrom, start, stop = content[0], content[1], content[2]
+            gene_name = content[3] if len(content) > 3 else "unknown"
 
-    else:
-        return "{0}\t{1}\t{2}\t{3}\t{4}\t{5}\t{6}\t{7}\t{8}".format("chr"+variant.CHROM, variant.start, variant.end, str(get_format_value(variant,'DP',0)), str(get_format_value(variant,'GQ',0)),'+',variant.start, variant.end,get_color_code(int(get_format_value(variant,'GQ',0))))
-        #chr7    127471196  127472363  Pos1  0  +  127471196  127472363  255,0,0
+            res = calculate_stats_per_target(
+                chrom, start, stop, gvcf, sample_idx, gq_thresholds, dp_thresholds
+            )
 
-#reads targets from bedfile and feads is it to calculate_stats_per_target(chr, start, stop, gVCF)
-def read_targets(bed,gVCF,outputFile):
-#   gVCF = cyvcf2.VCF(gVCF)
-    content=[]
-    with open(outputFile, "w") as ohandle:
-        ohandle.write(str("chr\tstart\tstop\tgene\tGQ_low\tGQ_medium\tGQ_high\tavgDp\tpercentage DP<10\tpercentage DP>10\tsummedDP\ttargetSize\tnumberBasesDPInCategoryLow\tnumberBasesZeroCoverage" + "\n" ))
-        with open(bed)as f:
-            for line in f:
-                content= line.strip().split()
-                region=content[0]+':'+ content[1]+'-'+content[2]
-
-                if len(content)>3:
-                    geneName =content[3]
-                else:
-                    geneName="unknown"
-
-                response=calculate_stats_per_target(content[0], content[1],content[2],geneName,gVCF)
-                ohandle.write(str("{0}\t{1}\t{2}\t{3}\t{4:.2f}%\t{5:.2f}%\t{6:.2f}%\t{7}\t{8}\t{9}\t{10}\t{11}\t{12}\t{13}".format(content[0],content[1],content[2], geneName, response[0],response[1],response[2],response[3],response[4],response[5],response[6],response[7], response[8],response[9]) + "\n"))
-
-        ohandle.close()
-        f.close()
-
-def targets_to_bedgraph(bed,gVCF,outputFile):
-    first=True
-    with open(outputFile, "w") as ohandle:
-        ohandle.write(str("browser position chr22:16258166-16258172" + "\n"))
-        ohandle.write(str("browser hide all" + "\n"))
-        ohandle.write(str("track name=\"ItemRGBDemo\" description=\"Item RGB demonstration\" itemRgb=\"On\"" + "\n"))
-        with open(bed)as f:
-            for line in f:
-                content= line.strip().split()
-                region=content[0]+':'+ content[1]+'-'+content[2]
-
-                if len(content)>3:
-                    geneName =content[3]
-                else:
-                    geneName="unknown"
-
-                if first is True:
-                    ohandle.write("browser position chr"+ region + "\n")
-                    ohandle.write(str("browser hide all" + "\n"))
-                    ohandle.write(str("track name=\"ItemRGBDemo\" description=\"Item RGB demonstration\" itemRgb=\"On\"" + "\n"))
-                    first=False
-
-                for variant in gVCF(region):
-                    ohandle.write(str(vcf_record_to_bedgraph(variant)) + "\n")
-
+            row = (
+                f"{chrom}\t{start}\t{stop}\t{gene_name}\t"
+                f"{res[0]:.2f}%\t{res[1]:.2f}%\t{res[2]:.2f}%\t"
+                f"{res[3]}\t{res[4]}\t{res[5]}\t{res[6]}\t{res[7]}\t{res[8]}\t{res[9]}\n"
+            )
+            ohandle.write(row)
 
 
 def main():
-    desc = """
-    Create a BED file from a gVCF. Takes a list of parameters which to parse for into
-    output bed.
-    """
-
-    # global Thresholds
-    global dictGQThresholds
-    global dictDPThresholds
-    dictGQThresholds = {'low': 20, 'medium': 50, 'high': 50}
-    dictDPThresholds = {'low': 10}
-
+    desc = "Create a BED stats file from a gVCF based on target regions."
     parser = argparse.ArgumentParser(description=desc)
 
-    parser.add_argument("-I", "--input", type=str,
-                        required=True, help="Input gVCF")
-    parser.add_argument("-O", "--output", type=str,
-                        required=True, help="Output bed file")
-    parser.add_argument("-s", "--sample", type=str,
-                        required=False,
-                        help="Sample name in gVCF file to use. "
-                             "Will default to first sample ")
-    parser.add_argument("-q", "--qualityThresholds", type=list, default=[20,50],
-                        help="Genotype quality range per category low, medium, high. default: [20,50]"
-                            "This results in GQ categories: low: 0 <-> 20, medium: 21 <-> 50, high: > 51")
-    parser.add_argument("-d", "--depthThresholds", type=list, default=[10],
-                        help="DepthThreshold, default=[10] this results in GQ categories: low: 0 <-> 10,high: > 10")
-    parser.add_argument("-b", "--bedfile", type=str,required=True,help="target bedfile to calculate percentage per quality threshold."
-                        "Bedfile must contain colunms: chr \t start \t stop \t gene")
-    parser.add_argument("-g", "--bedgraph", type=bool, default=True,
-                        help="Output in bedgraph file for visualisation.")
+    parser.add_argument("-I", "--input", type=str, required=True, help="Input gVCF (.gz + .tbi)")
+    parser.add_argument("-O", "--output", type=str, required=True, help="Output bed file")
+    parser.add_argument("-s", "--sample", type=str, required=False, help="Sample name in gVCF")
+    parser.add_argument(
+        "-q", "--qualityThresholds", type=int, nargs=2, default=[20, 50],
+        help="Genotype quality thresholds: low medium (default: 20 50)"
+    )
+    parser.add_argument(
+        "-d", "--depthThresholds", type=int, nargs=1, default=[10],
+        help="Depth threshold for low coverage (default: 10)"
+    )
+    parser.add_argument(
+        "-b", "--bedfile", type=str, required=True,
+        help="Target bedfile (columns: chr, start, stop, gene)"
+    )
+
     args = parser.parse_args()
 
-    #Set Global thresholds.
-    dictDPThresholds['low']=args.depthThresholds[0]
-    dictGQThresholds['low']=args.qualityThresholds[0]
-    dictGQThresholds['medium'] = args.qualityThresholds[1]
-#    dictGQThresholds['high'] = args.qualityThresholds[2]
+    gq_thresholds = {
+        'low': args.qualityThresholds[0],
+        'medium': args.qualityThresholds[1],
+    }
+    dp_thresholds = {
+        'low': args.depthThresholds[0],
+    }
 
-    gVCF = cyvcf2.VCF(args.input)
-    bed = args.bedfile
+    gvcf = VCF(args.input)
+    sample_idx = gvcf.samples.index(args.sample) if args.sample else 0
 
-    read_targets(bed,gVCF,args.output)
-    if not args.sample:
-        sample = 0
-    else:
-        sample = gVCF.samples.index(args.sample)
-    outputBedgraphFiles=('.').join(args.output.split('.')[:-1]) +".bedgraph"
-    #targets_to_bedgraph(bed,gVCF,outputBedgraphFiles)
-    
+    read_targets(
+        bed_path=args.bedfile,
+        gvcf=gvcf,
+        output_file=args.output,
+        sample_idx=sample_idx,
+        gq_thresholds=gq_thresholds,
+        dp_thresholds=dp_thresholds,
+    )
+
 
 if __name__ == "__main__":
     main()
+
