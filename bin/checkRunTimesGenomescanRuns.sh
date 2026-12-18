@@ -28,13 +28,15 @@ echo -e "Files that will be used are the rsync-from-195.log from ${archive}"
 echo -e "###\n##\n#\n"
 rm -f "${archive}/rsyncToPrmTiming/totalTimes.tsv"
 
+batchSeries='107434'
+
 count=0
-for i in $(ls -d "${archive}/107434"*)
+for i in $(ls -d "${archive}/${batchSeries}"*)
 do
 	projectName=$(head -5 "${i}/rsync-from-195.log" | tail -1  | awk 'BEGIN {FS=" "}{print $5}' | awk 'BEGIN {FS="/"}{print $3}' | awk 'BEGIN {FS="-"}{print $4"-"$5}')
 	if [[ ! -f  "${archive}/rsyncToPrmTiming/${projectName}.rsyncProjectRun.finished" ]]
 	then
-		if [[ ${count} == 0 ]]
+		if [[ "${count}" == '0' ]]
 		then
 			echo "run these commands on the chaperone machine to get also information about the transfer time of copying the data back to the chaperone machine:"
 			count=1
@@ -44,21 +46,20 @@ do
 	fi
 done
 
-if [[ ${count} != 0 ]]
+if [[ "${count}" != '0' ]]
 then
 	read -p "Everything copied? (y/N): " -n 1 -r
 	echo "" 
 
-	if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-	    echo "Aborted."
-	    exit 1
+	if [[ ! "${REPLY}" =~ ^[Yy]$ ]]; then
+		echo "Aborted."
+		exit 1
 	fi
 fi
 
-for i in $(ls -d "${archive}/107434"*)
+for i in $(ls -d "${archive}/${batchSeries}"*)
 do
 	gsBatch=$(basename $i)
-	echo "checkpoint 1"
 	numberOfSamples=$(grep 'hard-filtered.vcf.gz.tbi' "${i}/rsync-from-195.log" | wc -l)
 
 	#
@@ -72,10 +73,9 @@ do
 	then
 
 		startdateGup=$(head -1 "${gsUploadFile}" | awk 'BEGIN {FS="\t"}{print $2}' | awk 'BEGIN {FS=" "}{print $1}')
-                starttimeGup=$(head -1 "${gsUploadFile}" | awk 'BEGIN {FS="\t"}{print $2}'| awk 'BEGIN {FS=" "}{print $2}')
-                enddateGup=$(head -2 "${gsUploadFile}" |tail -1 | awk 'BEGIN {FS="\t"}{print $2}'| awk 'BEGIN {FS=" "}{print $1}')
-       	        endtimeGup=$(head -2 "${gsUploadFile}"  | tail -1 | awk 'BEGIN {FS="\t"}{print $2}'| awk 'BEGIN {FS=" "}{print $2}')
-		echo "START: ${starttimeGup} + ${endtimeGup}"
+		starttimeGup=$(head -1 "${gsUploadFile}" | awk 'BEGIN {FS="\t"}{print $2}'| awk 'BEGIN {FS=" "}{print $2}')
+		enddateGup=$(head -2 "${gsUploadFile}" |tail -1 | awk 'BEGIN {FS="\t"}{print $2}'| awk 'BEGIN {FS=" "}{print $1}')
+		endtimeGup=$(head -2 "${gsUploadFile}"  | tail -1 | awk 'BEGIN {FS="\t"}{print $2}'| awk 'BEGIN {FS=" "}{print $2}')
 		if [[ "${starttimeGup}" != "${endtimeGup}" ]]
 		then
 			startEpochGup=$(date -d "${startdateGup} ${starttimeGup}" +%s 2>/dev/null)
@@ -89,12 +89,9 @@ do
 			minutesPerSampleGup=$(( (durationSecPerSampleGup % 3600) / 60 ))
 			secondsPerSampleGup=$((durationSecPerSampleGup % 60))
 			durationPerSampleGup="${minutesPerSampleGup}m:${secondsPerSampleGup}s"
-	#		startdate="${startdateGup}"
-	#		starttime="${starttimeGup}"
-	#		startEpoch="${startEpochGup}"
 		else
 			durationGup='NA'
-                	durationPerSampleGup='NA'
+			durationPerSampleGup='NA'
 		fi
 
 	else
@@ -171,12 +168,12 @@ do
 	duration="${hours}h:${minutes}m:${seconds}s"
 	durationPerSample="${hoursPerSample}h:${minutesPerSample}m:${secondsPerSample}s"
 	echo -e "${gsBatch}\t${projectName}\t${numberOfSamples}\t${startdate} - ${starttime}\t${endDate} - ${endTime}\t${duration}\t${durationPerSample}\t${durationGup}\t${durationPerSampleGup}\t${durationT}\t${durationPerSampleT}\t${durationC}\t${durationPerSampleC}" >> "${archive}/rsyncToPrmTiming/totalTimes.tsv"
-echo "checkpoint 5"
-echo -e "${gsBatch}\t${projectName}\t${numberOfSamples}"
+
+
 	##
 	#
 done
-echo "checkpoint 6"
+
 echo -e "gsBatch\tprojectName\tnumberofsamples\tstartdatetime\tenddatetime\tduration\tdurationpersample\tdurationGsUpload\tdurationGsUploadPerSample\tdurationTransfer\tdurationPerSampleTransfer\tdurationCopy\tdurationPerSampleCopy" > "${archive}/rsyncToPrmTiming/totalTimes.sorted.tsv"
 sort -rV -k10 "${archive}/rsyncToPrmTiming/totalTimes.tsv" >> "${archive}/rsyncToPrmTiming/totalTimes.sorted.tsv"
 echo "total times file can be found here: ${archive}/rsyncToPrmTiming/totalTimes.sorted.tsv"
