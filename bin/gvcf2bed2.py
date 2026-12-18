@@ -5,7 +5,6 @@ from cyvcf2 import VCF
 
 
 def get_format_value(record, format_field: str, sample_idx: int):
-    """Haalt een FORMAT-waarde (zoals DP of GQ) op uit een cyvcf2-record."""
     try:
         arr = record.format(format_field)
     except KeyError:
@@ -13,7 +12,6 @@ def get_format_value(record, format_field: str, sample_idx: int):
 
     if arr is not None:
         val = arr[sample_idx][0]
-        # cyvcf2 gebruikt soms negatieve getallen (bijv. -2147483648) voor missing values ('.')
         if val is not None and val >= 0:
             return int(val) if record.QUAL is not None else val
 
@@ -43,7 +41,6 @@ def calculate_stats_per_target(
     gq_thresholds: dict,
     dp_thresholds: dict,
 ):
-    """Berekent gemiddelde GQ en DP statistieken voor een gegeven target-regio."""
     summed_dp = 0
     summed_gq = 0
     summed_region_size = 0
@@ -63,14 +60,12 @@ def calculate_stats_per_target(
             continue
         has_variants = True
 
-        # Sla gVCF-blokken over die een END-tag in INFO hebben (zoals in het origineel)
         if "END" in v.INFO:
             continue
 
         region_start = int(v.start)
         region_end = int(v.end)
 
-        # Bepaal de overlap tussen het record en de target-regio
         overlap_start = max(region_start, target_start)
         overlap_end = min(region_end, target_end)
         number_bases = max(0, overlap_end - overlap_start)
@@ -131,7 +126,6 @@ def read_targets(
     gq_thresholds: dict,
     dp_thresholds: dict,
 ):
-    """Leest targets uit een BED-bestand en schrijft de berekende statistieken weg."""
     header = (
         "chr\tstart\tstop\tgene\tGQ_low\tGQ_medium\tGQ_high\tavgDp\t"
         "percentage DP<10\tpercentage DP>10\tsummedDP\ttargetSize\t"
