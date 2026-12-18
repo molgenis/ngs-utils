@@ -52,10 +52,10 @@ then
 	thisTmpDir='tmp16'
 elif [[ "$(hostname)" == "betabarrel" ]]
 then
-        thisTmpDir='tmp15'
+	thisTmpDir='tmp15'
 elif [[ "$(hostname)" == "wingedhelix" ]]
 then
-        thisTmpDir='tmp07'
+	thisTmpDir='tmp07'
 else
 	echo "unkown host"
 	exit 1
@@ -98,12 +98,12 @@ then
 	echo "tnBW: ${#findTnBW[@]} (should be in this folder)"
 exit 1
 else
-        echo "found gVCF: ${#findGVCF[@]}"
-        echo "found CNV: ${#findCNV[@]}"
-        echo "found Bam: ${#findBam[@]}"
-        echo "found ROH: ${#findROH[@]}"
-        echo "found BafBW: ${#findBafBW[@]}"
-        echo "found tnBW: ${#findTnBW[@]}"
+	echo "found gVCF: ${#findGVCF[@]}"
+	echo "found CNV: ${#findCNV[@]}"
+	echo "found Bam: ${#findBam[@]}"
+	echo "found ROH: ${#findROH[@]}"
+	echo "found BafBW: ${#findBafBW[@]}"
+	echo "found tnBW: ${#findTnBW[@]}"
 fi
 exit 1
 # make directories and output structure for easier copying to prm
@@ -112,7 +112,6 @@ mkdir -p -m 2775 'tmp' 'output/'
 
 echo "${oldsample} ${newsample}" > 'newHeader.txt'
 ml BCFtools
-
 
 mapfile -t findsamplesWithOldNames < <(find . -type f -name "${oldsample}*")
 
@@ -138,8 +137,6 @@ echo "start making concordancec check vcf"
 # make concordanceCheck vcf
 
 fasta="/apps/data//GRC/GRCh38/GRCh38_full_analysis_set_plus_decoy_hla.fa"
-
-
 
 bcftools mpileup \
 -Ou -f "${fasta}" "${bamFileLocation}" -R "/apps/data//UMCG/concordanceCheckSnps_GRCh38.bed" \
@@ -176,7 +173,6 @@ awk 'BEGIN{OFS="\t"}{if (NR>1){print (NR-1),$1,$2+1,$3,$8,$4,$12,"CDS","1"}else{
 
 grep -v "NC_001422.1" "tmp/${sample}.pseudoExome.coveragePerTarget.txt" > "tmp/${sample}.pseudoExome.coveragePerTarget.txt.tmp"
 mv -v "tmp/${sample}.pseudoExome.coveragePerTarget.txt.tmp" "tmp/${sample}.pseudoExome.coveragePerTarget.txt"
-
 
 echo "copying data to $(pwd)/output/"
 
